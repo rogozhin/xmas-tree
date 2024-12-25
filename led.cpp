@@ -21,7 +21,7 @@ bool isSoundFrameShowed = false;
 
 uint8_t soundLevels[3] = {};
 
-#define GET_FRAME_DELAY (1000 / FPS) * (11 - ledMode.preset == PRESET_SOUND ? 11 : ledMode.speed)
+#define GET_FRAME_DELAY (1000 / ledMode.fps) * (11 - (ledMode.preset == PRESET_SOUND ? 11 : ledMode.speed))
 
 uint8_t programStep_test = 0;
 void doTestProgram() {
@@ -85,7 +85,6 @@ void ledLoopPreset() {
   switch (ledMode.preset) {
     case PRESET_SOLID:
       fill_solid(leds, NUM_LEDS, ledMode.presetColor);
-      FastLED.show();
       break;
     case PRESET_SPARK:
       ledPresetSparkLoop();
@@ -177,12 +176,14 @@ void setLedSoundStatus() {
 }
 
 void ledSetMode(uint8_t newMode) {
+  LedPresetElement newPreset = getPresetById(newMode);
   ledMode.mode = newMode;
   ledMode.presetStep = 0;
   ledMode.presetStepSmall = 0;
   ledMode.preset = DEFAULT_PRESET;
   ledMode.presetMode = DEFAULT_PRESET_MODE;
   ledMode.presetInited = false;
+  ledMode.fps = newPreset.fps;
 
   if (ledMode.mode == MODE_CALIBRATION) {
     ledsClear();
@@ -472,6 +473,8 @@ void ledPresetCollectLoop() {
 
   if (ledMode.presetMode == PRESET_MODE_COLLECT_CLEAR || ledMode.presetMode == PRESET_MODE_COLLECT_FULL) {
     z++;
+    ledSetCell({0, 0, z, MATRIX_SIZE, MATRIX_SIZE, z}, fadeColor(ledMode.presetColor, 4, 6));
+    z++;
     ledSetCell({0, 0, z, MATRIX_SIZE, MATRIX_SIZE, z}, CRGB::Black);
   }
 
@@ -625,7 +628,10 @@ void ledPresetSoundLoopWhite() {
 }
 
 #define SOUND_ROUND_START_ANGLE 0
+#define SOUND_ROUND_FADE 20
+#define SOUND_ROUND_MIN_FADE 5
 void ledPresetSoundLoopRound() {
+  setPrevSoundLevels(SOUND_ROUND_FADE, SOUND_ROUND_MIN_FADE);
   CRGB wwB = WARM_WHITE_BRIGHT_COLOR;
   CRGB wwD = WARM_WHITE_DARK_COLOR;
   uint8_t level = (prevR + prevG + prevB) / 3.0;
@@ -639,6 +645,15 @@ void ledPresetSoundLoopRound() {
   ledSetCell(255 - SOUND_ROUND_START_ANGLE - prevR, 255 - SOUND_ROUND_START_ANGLE, CRGB::Red);
 }
 
+#define SOUND_EQ_FADE 10
+#define SOUND_EQ_MIN_FADE 5
+void ledPresetSoundLoopEq() {
+  setPrevSoundLevels(SOUND_EQ_FADE, SOUND_EQ_MIN_FADE);
+  uint8_t level = ((prevR + prevG + prevB) / 3) >> 4;
+  fill_solid(leds, NUM_LEDS, CRGB::Black);
+  ledSetCell({0, 0, 0, MATRIX_SIZE, MATRIX_SIZE, level}, CRGB(prevR, prevB, prevG));
+}
+
 void ledPresetSoundLoop() {
   switch (ledMode.presetMode) {
     case PRESET_MODE_SOUND_RGB:
@@ -646,6 +661,9 @@ void ledPresetSoundLoop() {
       break;
     case PRESET_MODE_SOUND_WHITE:
       ledPresetSoundLoopWhite();
+      break;
+    case PRESET_MODE_SOUND_EQ:
+      ledPresetSoundLoopEq();
       break;
     case PRESET_MODE_SOUND_ROUND:
       ledPresetSoundLoopRound();

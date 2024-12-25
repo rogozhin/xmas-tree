@@ -36,6 +36,7 @@ struct LedMode {
   uint16_t presetStepSmall = 0;
   uint32_t presetStepBig = 0;
   bool presetInited = false;
+  uint8_t fps = FPS;
 };
 struct ledCells {
   uint8_t fromX;
