@@ -8,7 +8,7 @@
 
 #define COLOR_ORDER RGB // first strip - GRB
 #define LED_TYPE WS2812
-#define NUM_LEDS 500
+#define NUM_LEDS 400
 #define LED_PIN 6
 #define FPS 50
 
