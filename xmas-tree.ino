@@ -1,5 +1,6 @@
 #define IS_WIFI_ON 1
 #define IS_SOUND_ON 1
+#define IS_BENCHMARK 0 // print LED lookup timings to Serial once at startup
 
 #include <Arduino.h>
 #if defined(IS_WIFI_ON) && (IS_WIFI_ON==1)
@@ -11,6 +12,9 @@
 #include "util.h"
 #if defined(IS_SOUND_ON) && (IS_SOUND_ON==1)
   #include "sound.h"
+#endif
+#if defined(IS_BENCHMARK) && (IS_BENCHMARK==1)
+  #include "bench.h"
 #endif
 
 #define IR_MODE_NORMAL 0
@@ -290,6 +294,9 @@ void setup() {
   showSymbol(MATRIX_SYMBOL_HOURGLASS);
 
   ledSetup();
+  #if defined(IS_BENCHMARK) && (IS_BENCHMARK==1)
+    benchRun();
+  #endif
   #if defined(IS_WIFI_ON) && (IS_WIFI_ON==1)
     wifiSetup(handleWifiCommand);
   #endif
