@@ -32,6 +32,26 @@ void setCalibrationLed(String getHeader) {
   ledOn(ledNum, color != NULL ? color: CRGB::White);
 }
 
+// GET /calbits?bit=N&inv=0|1&color=RGB  (no bit: all off)
+int getIntParam(String getHeader, const char *name, int fallback) {
+  int pos = getHeader.indexOf(name);
+  if (pos == -1) {
+    return fallback;
+  }
+  int start = pos + strlen(name);
+  int end = getHeader.indexOf("&", start);
+  if (end == -1) {
+    return fallback;
+  }
+  return getHeader.substring(start, end).toInt();
+}
+void setCalibrationBits(String getHeader) {
+  int bit = getIntParam(getHeader, "bit=", -1);
+  bool inverse = getIntParam(getHeader, "inv=", 0) == 1;
+  CRGB color = getLedColorFromHeader(getHeader);
+  ledCalibrationPattern(bit, inverse, color != NULL ? color : CRGB::White);
+}
+
 void setLedSpeed(String getHeader) {
   char speed = getLedSpeedFromHeader(getHeader);
   if (speed == -1) {
@@ -87,6 +107,10 @@ void setPresetAndMode(uint8_t presetId) {
 void handleWifiCommand(String getHeader) {
   if (getHeader.startsWith("GET /preset")) {
     setPreset(getHeader);
+    return;
+  }
+  if (getHeader.startsWith("GET /calbits")) {
+    setCalibrationBits(getHeader);
     return;
   }
   if (getHeader.startsWith("GET /cal")) {

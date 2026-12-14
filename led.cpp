@@ -217,6 +217,27 @@ void ledOff(int ledNum) {
   FastLED.show();
 };
 
+// Binary calibration frame: LED i is lit when bit `bit` of i is 1 (or 0 when inverse).
+// bit == CAL_PARITY_BIT lights by the parity of i, bit < 0 turns everything off.
+void ledCalibrationPattern(int8_t bit, bool inverse, CRGB color) {
+  if (ledMode.mode != MODE_CALIBRATION) {
+    ledSetMode(MODE_CALIBRATION);
+  }
+  for (uint16_t i = 0; i < NUM_LEDS; i++) {
+    bool on = false;
+    if (bit == CAL_PARITY_BIT) {
+      on = __builtin_parity(i);
+    } else if (bit >= 0 && bit < 16) {
+      on = (i >> bit) & 1;
+    }
+    if (bit >= 0 && inverse) {
+      on = !on;
+    }
+    leds[i] = on ? color : CRGB::Black;
+  }
+  FastLED.show();
+}
+
 bool ledsStatus() {
   return ledMode.isOn;
 }

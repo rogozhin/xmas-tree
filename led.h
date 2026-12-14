@@ -59,6 +59,8 @@ void letSetPresetColor();
 void letSetPresetColor(CRGB newColor);
 void ledOn(int ledNum, CRGB color);
 void ledOff(int ledNum);
+#define CAL_PARITY_BIT 16
+void ledCalibrationPattern(int8_t bit, bool inverse, CRGB color);
 bool ledsStatus();
 void ledsSwitch();
 void ledsOn();
