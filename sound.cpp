@@ -26,7 +26,7 @@ void (*getSoundHandler)(uint8_t *vectors);
 
 double vReal[SAMPLES];
 double vImag[SAMPLES];
-arduinoFFT FFT = arduinoFFT(vReal, vImag, SAMPLES, SAMPLING_FREQUENCY);
+ArduinoFFT<double> FFT = ArduinoFFT<double>(vReal, vImag, SAMPLES, SAMPLING_FREQUENCY);
 
 #if !defined(SAMPLE_IN_ONE_LOOP) || (SAMPLE_IN_ONE_LOOP==0)
   uint8_t sampleIndex = 0;
@@ -70,9 +70,9 @@ uint8_t getRange(uint8_t i) {
 }
 
 void compute() {
-  FFT.Windowing(FFT_WIN_TYP_HAMMING, FFT_FORWARD);
-  FFT.Compute(FFT_FORWARD);
-  FFT.ComplexToMagnitude();
+  FFT.windowing(FFTWindow::Hamming, FFTDirection::Forward);
+  FFT.compute(FFTDirection::Forward);
+  FFT.complexToMagnitude();
 
   for (uint8_t i = 0; i < RANGE_NUM; i++) {
     modules[i] = 0;
