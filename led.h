@@ -3,7 +3,10 @@
 
 #include <FastLED.h>
 #include "led_settings.h"
-#include "led_matrix.hpp"
+#include "led_positions.h"
+
+static_assert(LED_POSITIONS_COUNT == NUM_LEDS, "led_positions.h was generated for a different LED count: regenerate it");
+
 #include "led_programs.h"
 
 #define PALETTE_LEN 30

@@ -238,36 +238,39 @@ void ledsOff() {
   setSoundStatus(false);
 }
 
-uint16_t* getCellLeds(uint8_t x, uint8_t y, uint8_t z) {
-  return getMatrixLeds(x, y, z);
+// Each LED's position comes from led_positions.h (0..255 per axis). Cells are the same
+// 8x8x16 grid as before: an LED is in cell x when (pos.x * MATRIX_SIZE) >> 8 == x.
+static inline uint8_t cellXY(uint8_t v) {
+  return ((uint16_t)v * MATRIX_SIZE) >> 8;
+}
+static inline uint8_t cellZ(uint8_t v) {
+  return ((uint16_t)v * (MATRIX_HEIGHT)) >> 8;
 }
 
 void ledSetCell(ledCells cells, CRGB color) {
   if (cells.toX == 255 || cells.toY == 255 || cells.toZ == 255) {
     return;
   }
-
-  for (uint8_t x = cells.fromX; x <= cells.toX; x++) {
-    for (uint8_t y = cells.fromY; y <= cells.toY; y++) {
-      for (uint8_t z = cells.fromZ; z <= cells.toZ; z++) {
-        uint16_t* cellLeds = getCellLeds(x, y, z);
-        uint8_t size = cellLeds[0];
-        if (size == 0) {
-          continue;
-        }
-        for (uint16_t i = 1; i < size + 1; i++) {
-          leds[cellLeds[i]] = color;
-        }
-      }
+  for (uint16_t i = 0; i < NUM_LEDS; i++) {
+    const LedPos &p = ledPositions[i];
+    uint8_t x = cellXY(p.x);
+    uint8_t y = cellXY(p.y);
+    uint8_t z = cellZ(p.z);
+    if (x >= cells.fromX && x <= cells.toX && y >= cells.fromY && y <= cells.toY &&
+        z >= cells.fromZ && z <= cells.toZ) {
+      leds[i] = color;
     }
   }
 }
 void ledSetCell(uint8_t fromAngle, uint8_t toAngle, uint8_t fromZ, uint8_t toZ, CRGB color) {
-  for (uint8_t x = 0; x < MATRIX_SIZE; x++) {
-    for (uint8_t y = 0; y < MATRIX_SIZE; y++) {
-      if (ledAngles[x][y] >= fromAngle && ledAngles[x][y] <= toAngle) {
-        ledSetCell({x, y, fromZ, x, y, toZ}, color);
-      }
+  if (toZ == 255) {
+    return;
+  }
+  for (uint16_t i = 0; i < NUM_LEDS; i++) {
+    const LedPos &p = ledPositions[i];
+    uint8_t z = cellZ(p.z);
+    if (p.angle >= fromAngle && p.angle <= toAngle && z >= fromZ && z <= toZ) {
+      leds[i] = color;
     }
   }
 }
