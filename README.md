@@ -23,3 +23,15 @@ If do not have it or do not want to use it, set
 
 ## IR
 I believe, any receiver will be good, just map buttons.
+
+## Upload over WiFi (OTA)
+Arduino IDE can upload the sketch over the network with the [ArduinoOTA](https://github.com/JAndrassy/ArduinoOTA) library (install it from the Library Manager).
+
+1. Set `SECRET_OTA_PASS` in `secret.h` (see `secret.h.example`). Without it, OTA is disabled.
+1. Copy `tools/platform.local.txt` next to `platform.txt` of the board package (macOS: `~/Library/Arduino15/packages/arduino/hardware/renesas_uno/<version>/`) and restart the IDE. Repeat it after every update of the package.
+1. Flash the sketch over USB once.
+1. Select the network port `xmas-tree` in the IDE and upload as usual. The IDE asks for the password from `secret.h`.
+
+`tools/platform.local.txt` uses `curl` instead of the `arduinoOTA` tool from the library docs: that tool gives up after 10 seconds, which is not enough for this board.
+
+The sketch has to be smaller than 120 KB (half of the flash), as the new one is stored next to the running one. The leds freeze during the upload. The password is sent over plain HTTP, so use it only in a network you trust. There is no rollback: if the new sketch does not start, flash it over USB.

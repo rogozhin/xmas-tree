@@ -1,0 +1,8 @@
+# Upload over the network for Arduino UNO R4 WiFi (Arduino IDE 2), see README.md
+upload.tool.network=arduino_ota
+tools.arduino_ota.cmd=/usr/bin/curl
+tools.arduino_ota.upload.field.password=Password
+tools.arduino_ota.upload.field.password.secret=true
+tools.arduino_ota.upload.params.verbose=
+tools.arduino_ota.upload.params.quiet=
+tools.arduino_ota.upload.pattern="{cmd}" --fail --silent --show-error --http1.1 --noproxy "*" --connect-timeout 10 --max-time 180 --user "arduino:{upload.field.password}" --header "Expect:" --header "Content-Type: application/octet-stream" --data-binary "@{build.path}/{build.project_name}.bin" --output /dev/null "http://{upload.port.address}:65280/sketch"

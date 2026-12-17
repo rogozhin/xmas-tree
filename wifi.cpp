@@ -2,10 +2,16 @@
 #include "WiFiS3.h"
 #include "secret.h"
 #include "led.h"
+#include "matrix.h"
+#include <ArduinoOTA.h>
 
 #define FPS 40
 #define FRAME_DELAY 1000 / FPS
 uint32_t wifiPrevFrame = 0;
+
+// every poll talks to the wifi module, so do it less often than the frames
+#define OTA_POLL_DELAY 100
+uint32_t otaPrevPoll = 0;
 
 char ssid[] = SECRET_SSID;
 char pass[] = SECRET_PASS;
@@ -30,6 +36,34 @@ void printWifiStatus() {
   Serial.println(" dBm");
 }
 
+// Upload from Arduino IDE over the network, see README
+void otaSetup() {
+  #if defined(SECRET_OTA_PASS)
+    ArduinoOTA.onStart([]() {
+      showSymbol(MATRIX_SYMBOL_HOURGLASS);
+    });
+    ArduinoOTA.onError([](int code, const char *message) {
+      showSymbol(MATRIX_SYMBOL_OFF);
+      Serial.print("ota error ");
+      Serial.print(code);
+      Serial.print(" ");
+      Serial.println(message);
+    });
+    ArduinoOTA.begin(WiFi.localIP(), "xmas-tree", SECRET_OTA_PASS, InternalStorage);
+  #endif
+}
+
+void otaLoop() {
+  #if defined(SECRET_OTA_PASS)
+    uint32_t currentTime = millis();
+    if (currentTime - otaPrevPoll < OTA_POLL_DELAY) {
+      return;
+    }
+    otaPrevPoll = currentTime;
+    ArduinoOTA.poll(); // receives the whole sketch and restarts the board
+  #endif
+}
+
 void wifiSetup(void (*getCommandHandlerFunc)(String getHeader)) {
   getCommandHandler = getCommandHandlerFunc;
 
@@ -49,10 +83,12 @@ void wifiSetup(void (*getCommandHandlerFunc)(String getHeader)) {
     status = WiFi.begin(ssid, pass); // waits up to 10 seconds
   }
   server.begin();
+  otaSetup();
   printWifiStatus();
 }
 
 void wifiLoop() {
+  otaLoop();
   uint32_t currentTime = millis();
   if (wifiPrevFrame + FRAME_DELAY > currentTime) {
     return;
