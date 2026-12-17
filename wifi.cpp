@@ -43,11 +43,10 @@ void wifiSetup(void (*getCommandHandlerFunc)(String getHeader)) {
     Serial.println("Please upgrade the firmware");
   }
 
-  status = WiFi.begin(ssid, pass);
   while (status != WL_CONNECTED) {
     Serial.print("Attempting to connect to SSID: ");
     Serial.println(ssid);
-    delay(1000);
+    status = WiFi.begin(ssid, pass); // waits up to 10 seconds
   }
   server.begin();
   printWifiStatus();
