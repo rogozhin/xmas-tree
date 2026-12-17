@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include "bench.h"
 #include "led.h"
+#include "color.h"
 
 // From led.cpp
 extern CRGB leds[NUM_LEDS];
@@ -158,11 +159,11 @@ void benchRun() {
   const uint8_t showIter = 20;
   uint32_t showStart = micros();
   for (uint8_t n = 0; n < showIter; n++) {
-    FastLED.show();
+    ledsShow();
   }
   float show = (float)(micros() - showStart) / showIter;
   Serial.println("Strip output:");
-  printRow("FastLED.show()", show);
+  printRow("ledsShow()", show);
 
   Serial.println();
   Serial.println("Max FPS (show + one call, nothing else):");
@@ -173,5 +174,5 @@ void benchRun() {
   Serial.println();
 
   clearLeds();
-  FastLED.show();
+  ledsShow();
 }

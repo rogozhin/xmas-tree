@@ -7,6 +7,7 @@
   #include "wifi.h"
 #endif
 #include "led.h"
+#include "color.h"
 #include "ir.h"
 #include "matrix.h"
 #include "util.h"
@@ -29,7 +30,7 @@ void setCalibrationLed(String getHeader) {
   }
   CRGB color = getLedColorFromHeader(getHeader);
   ledSetMode(MODE_CALIBRATION);
-  ledOn(ledNum, color != NULL ? color: CRGB::White);
+  ledOn(ledNum, color != NULL ? colorFromLevels(color) : CRGB::White); // the camera needs exact levels
 }
 
 // GET /calbits?bit=N&inv=0|1&color=RGB  (no bit: all off)
@@ -49,7 +50,21 @@ void setCalibrationBits(String getHeader) {
   int bit = getIntParam(getHeader, "bit=", -1);
   bool inverse = getIntParam(getHeader, "inv=", 0) == 1;
   CRGB color = getLedColorFromHeader(getHeader);
-  ledCalibrationPattern(bit, inverse, color != NULL ? color : CRGB::White);
+  ledCalibrationPattern(bit, inverse, color != NULL ? colorFromLevels(color) : CRGB::White);
+}
+
+// GET /correction?red=255&green=138&blue=80&gamma=22  (gamma is x10, every parameter is optional)
+// Not saved: put good values to led_settings.h
+void setCorrection(String getHeader) {
+  ColorSettings settings = colorGetSettings();
+  int red = getIntParam(getHeader, "red=", settings.correction.r);
+  int green = getIntParam(getHeader, "green=", settings.correction.g);
+  int blue = getIntParam(getHeader, "blue=", settings.correction.b);
+  int gamma = getIntParam(getHeader, "gamma=", 0);
+  colorSetCorrection(CRGB(constrain(red, 0, 255), constrain(green, 0, 255), constrain(blue, 0, 255)));
+  if (gamma > 0) {
+    colorSetGamma(constrain(gamma, 10, 30) / 10.0f);
+  }
 }
 
 void setLedSpeed(String getHeader) {
@@ -77,7 +92,7 @@ void set3DCell(String getHeader) {
   }
   ledSetMode(MODE_ONLINE);
   ledSetCell(cells, color);
-  FastLED.show();
+  ledsShow();
 }
 
 void setPreset(String getHeader) {
@@ -115,6 +130,10 @@ void handleWifiCommand(String getHeader) {
   }
   if (getHeader.startsWith("GET /cal")) {
     setCalibrationLed(getHeader);
+    return;
+  }
+  if (getHeader.startsWith("GET /correction")) {
+    setCorrection(getHeader);
     return;
   }
   if (getHeader.startsWith("GET /speed")) {
@@ -397,7 +416,7 @@ void loop() {
         }
         break;
     }
-    FastLED.setCorrection(CRGB(corr_r, corr_g, corr_b));
+    colorSetCorrection(CRGB(corr_r, corr_g, corr_b));
     Serial.print("correction ");
     Serial.print(corr_r, HEX);
     Serial.print(corr_g, HEX);

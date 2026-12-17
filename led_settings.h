@@ -3,7 +3,9 @@
 
 #include <FastLED.h>
 
-#define LED_CORRECTION 0xFF8A50
+// Levels of red, green and blue that look white together, see "Colors" in README
+#define LED_CORRECTION 0xFF5714
+#define LED_GAMMA 1.6f // 1 - no gamma correction
 #define LED_CORRECTION_MODE 0
 
 #define COLOR_ORDER RGB // first strip - GRB

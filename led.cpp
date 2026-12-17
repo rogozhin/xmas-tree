@@ -1,6 +1,7 @@
 #define FASTLED_HAS_CLOCKLESS 1 // fix VS Code IntelliSense issue
 
 #include "led.h"
+#include "color.h"
 #include "rnd.hpp"
 #include "matrix.h"
 #include "sound.h"
@@ -10,9 +11,9 @@ CRGB leds[NUM_LEDS];
 #define DELAY 1
 #define STEP_SIZE 25
 
-#define WARM_WHITE_COLOR CRGB(0xff, 0x50, 0x00)
-#define WARM_WHITE_BRIGHT_COLOR CRGB(0xff, 0x8f, 0x2f)
-#define WARM_WHITE_DARK_COLOR CRGB(0xaa, 0x25, 0x2f) // TODO check color
+#define WARM_WHITE_COLOR CRGB(0xff, 0x97, 0x00)
+#define WARM_WHITE_BRIGHT_COLOR CRGB(0xff, 0xc4, 0x76)
+#define WARM_WHITE_DARK_COLOR CRGB(0xd4, 0x6a, 0x76) // TODO check color
 
 LedMode ledMode;
 
@@ -35,23 +36,7 @@ void doTestProgram() {
 
 void ledsClear() {
   fill_solid(leds, NUM_LEDS, CRGB::Black);
-  FastLED.show();
-}
-
-#define FADE_MIN_R 1
-#define FADE_MIN_G 7
-#define FADE_MIN_B 10
-CRGB fadeColor(CRGB color, uint8_t fade, uint8_t maxFade) {
-  if (fade >= maxFade) {
-    return CRGB::Black;
-  }
-  uint8_t r = color.r >> fade;
-  uint8_t g = color.g >> fade;
-  uint8_t b = color.b >> fade;
-  if (r < FADE_MIN_R && color.r != 0 || g < FADE_MIN_G && color.g != 0 || b < FADE_MIN_B && color.b != 0) {
-    return CRGB::Black;
-  }
-  return CRGB(r, g, b);
+  ledsShow();
 }
 
 void ledLoopPresetSetup() {
@@ -137,7 +122,7 @@ void ledPresetLoop() {
     for (uint8_t i = 0; i < 50; i++) {
       leds[i] = CRGB::White;
     }
-    FastLED.show();
+    ledsShow();
     return;
   #endif
 
@@ -148,13 +133,11 @@ void ledPresetLoop() {
     default:
       break;
   }
-  FastLED.show();
+  ledsShow();
 }
 
 void ledSetup() {
-  FastLED.addLeds<LED_TYPE, LED_PIN, COLOR_ORDER>(leds, 0, NUM_LEDS);
-  FastLED.setBrightness(ledMode.brightness);
-  FastLED.setCorrection(LED_CORRECTION);
+  colorSetup(ledMode.brightness);
   ledSetMode(MODE_PRESET, DEFAULT_PRESET, DEFAULT_PRESET_MODE);
 }
 
@@ -210,11 +193,11 @@ void letSetPresetColor(CRGB newColor) {
 
 void ledOn(int ledNum, CRGB color) {
   leds[ledNum] = color;
-  FastLED.show();
+  ledsShow();
 }
 void ledOff(int ledNum) {
   leds[ledNum] = CRGB::Black;
-  FastLED.show();
+  ledsShow();
 };
 
 // Binary calibration frame: LED i is lit when bit `bit` of i is 1 (or 0 when inverse).
@@ -235,7 +218,7 @@ void ledCalibrationPattern(int8_t bit, bool inverse, CRGB color) {
     }
     leds[i] = on ? color : CRGB::Black;
   }
-  FastLED.show();
+  ledsShow();
 }
 
 bool ledsStatus() {
@@ -320,7 +303,7 @@ void doLedCommand(ledCommand command) {
   ledSetCell({fromX, fromY, fromZ, toX, toY, toZ}, color);
 
   if (show) {
-    FastLED.show();
+    ledsShow();
   }
 }
 
@@ -360,7 +343,7 @@ void setBrightness(char brightness) {
       ledMode.brightness = (brightness - '0' + 1) * BRIGHTNESS_MIN;
     }
   }
-  FastLED.setBrightness(ledMode.brightness);
+  colorSetBrightness(ledMode.brightness);
 }
 
 CRGB getRandomPaletteColor(uint16_t seed) {
@@ -479,6 +462,10 @@ void ledPresetSparkLoop() {
 #define P_RAINBOW_STEPS 255 / P_RAINBOW_HUE_STEP
 void ledPresetRainbowLoop() {
   fill_rainbow_circular(leds, NUM_LEDS, ledMode.presetStep * P_RAINBOW_HUE_STEP, 0);
+  // FastLED makes the rainbow for a strip without gamma
+  for (uint16_t i = 0; i < NUM_LEDS; i++) {
+    leds[i] = colorFromLevels(leds[i]);
+  }
 
   incPresetStep(P_RAINBOW_STEPS);
 }
@@ -518,8 +505,8 @@ struct FlagStrip {
 };
 static FlagStrip flagBL[] = {{CRGB::White, 7}, {CRGB::Red, 5}, {CRGB::White, 4}};
 static FlagStrip flagNL[] = {{CRGB::Red, 6}, {CRGB::White, 6}, {CRGB::Blue, 4}};
-static FlagStrip flagUA[] = {{CRGB::Blue, 10}, {0xFFAA00, 6}};
-static FlagStrip flagSP[] = {{CRGB::Red, 7}, {0xFFAA00, 5}, {CRGB::Red, 4}};
+static FlagStrip flagUA[] = {{CRGB::Blue, 10}, {0xFFD400, 6}};
+static FlagStrip flagSP[] = {{CRGB::Red, 7}, {0xFFD400, 5}, {CRGB::Red, 4}};
 FlagStrip *getCurrentFlag() {
   if (ledMode.presetMode == PRESET_MODE_FLAG_BL) {
     return flagBL;
@@ -632,7 +619,7 @@ void ledPresetSoundLoopRGB() {
   setPrevSoundLevels(SOUND_FADE, SOUND_FADE_MIN);
   for (uint16_t i = 0; i < NUM_LEDS; i++) {
     uint8_t x = i % 3;
-    leds[i] = CRGB(x == 0 ? prevR : 0, x == 1 ? prevG : 0, x == 2 ? prevB : 0);
+    leds[i] = colorFromLevels(CRGB(x == 0 ? prevR : 0, x == 1 ? prevG : 0, x == 2 ? prevB : 0));
   }
 }
 
@@ -660,9 +647,9 @@ void ledPresetSoundLoopRound() {
   CRGB wwD = WARM_WHITE_DARK_COLOR;
   uint8_t level = (prevR + prevG + prevB) / 3.0;
   CRGB baseColor = CRGB(
-    wwB.red + (wwB.red - wwD.red) / 255.0 * level,
-    wwB.green + (wwB.green - wwD.green) / 255.0 * level,
-    wwB.blue + (wwB.blue - wwD.blue) / 255.0 * level
+    min(255, wwB.red + (wwB.red - wwD.red) * level / 255),
+    min(255, wwB.green + (wwB.green - wwD.green) * level / 255),
+    min(255, wwB.blue + (wwB.blue - wwD.blue) * level / 255)
   );
   fill_solid(leds, NUM_LEDS, baseColor);
   ledSetCell(SOUND_ROUND_START_ANGLE, prevB, CRGB::Blue);
@@ -675,7 +662,7 @@ void ledPresetSoundLoopEq() {
   setPrevSoundLevels(SOUND_EQ_FADE, SOUND_EQ_MIN_FADE);
   uint8_t level = ((prevR + prevG + prevB) / 3) >> 4;
   fill_solid(leds, NUM_LEDS, CRGB::Black);
-  ledSetCell({0, 0, 0, MATRIX_SIZE, MATRIX_SIZE, level}, CRGB(prevR, prevB, prevG));
+  ledSetCell({0, 0, 0, MATRIX_SIZE, MATRIX_SIZE, level}, colorFromLevels(CRGB(prevR, prevB, prevG)));
 }
 
 void ledPresetSoundLoop() {

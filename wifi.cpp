@@ -2,6 +2,7 @@
 #include "WiFiS3.h"
 #include "secret.h"
 #include "led.h"
+#include "color.h"
 #include "matrix.h"
 #include <ArduinoOTA.h>
 
@@ -122,6 +123,7 @@ void wifiLoop() {
             client.println("HTTP/1.1 200 OK");
             if (sendStatus) {
               LedMode mode = ledGetMode();
+              ColorSettings color = colorGetSettings();
               client.println("Content-Type: application/json");
               client.println("Connection: close");
               client.println("Access-Control-Allow-Origin: *");
@@ -137,6 +139,11 @@ void wifiLoop() {
                   client.print("\"red\":"); client.print(mode.presetColor.red); client.print(",");
                   client.print("\"green\":"); client.print(mode.presetColor.green); client.print(",");
                   client.print("\"blue\":"); client.print(mode.presetColor.blue); client.print("},");
+                client.print("\"correction\":{");
+                  client.print("\"red\":"); client.print(color.correction.red); client.print(",");
+                  client.print("\"green\":"); client.print(color.correction.green); client.print(",");
+                  client.print("\"blue\":"); client.print(color.correction.blue); client.print("},");
+                client.print("\"gamma\":"); client.print(color.gamma, 1); client.print(",");
                 client.print("\"shuffle\":"); client.print(mode.shuffle ? "1" : "0");
                 client.println("}");
               client.flush();

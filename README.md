@@ -12,7 +12,24 @@ This sketch is designed to make a 3d lights for xmas tree.
 If you have a wifi on board then create `secret.h` with `secret.h.example` as a reference, else, set `IS_WIFI_ON` to `0`. Also, it is good idea to turn off the wifi during debugging as long it takes a lot of time on startup.
 
 ## Leds
-I've used some random WS2812 led strings. I could say that all of led strips are different and parameters have to be adjusted in `led_settings.h`. Also, it is good idea to set right color correction for leds. To do so, set `LED_CORRECTION_MODE` to `1` and set good looking white color (check `irCorrection()`).
+I've used some random WS2812 led strings. I could say that all of led strips are different and parameters have to be adjusted in `led_settings.h`.
+
+### Colors
+Colors in the code are ordinary sRGB, as on a screen. `color.cpp` converts them for the strip with two settings from `led_settings.h`:
+
+- `LED_GAMMA` fixes mixed colors and half tones. `2.2` matches sRGB. Raise it if colors look pale, lower it if dark colors disappear.
+- `LED_CORRECTION` fixes white: how much of red, green and blue to use to get white.
+
+The easiest way to tune them is **Color tuning** on the control page of [xmas-tree-calibration](https://github.com/rogozhin/xmas-tree-calibration). To do the same without it, open in a browser (`<tree>` is the address of the tree):
+
+1. `http://<tree>/color?color=fff` to show white. Turn shuffle off first (`http://<tree>/shuffle` switches it), or the preset will change in 2 minutes.
+1. `http://<tree>/correction?red=255&green=138&blue=80` and change the numbers until it is as white as a white screen nearby. Keep the largest one at 255. If white is yellow or orange, raise blue; if it is pink, raise green; if it is blue, lower blue.
+1. `http://<tree>/color?color=888`: gray has to be the same white, only darker. Then `color=f80` has to be orange, not yellow. If it is not, change `gamma` (it is x10): `http://<tree>/correction?gamma=24`.
+1. Put the numbers to `led_settings.h` (red, green and blue in hex), as they are lost after restart.
+
+Without wifi, set `LED_CORRECTION_MODE` to `1` and tune white with the IR remote (check `irCorrection()`).
+
+In the code, call `ledsShow()` and `colorSet...()` instead of `FastLED.show()`, `setBrightness()` and `setCorrection()`.
 
 ### 3d leds
 To place leds onto right position in 3d, update `led_matrix.hpp` data from [xmas-tree-calibration](https://github.com/rogozhin/xmas-tree-calibration).
