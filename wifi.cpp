@@ -8,6 +8,7 @@
 #define FPS 40
 #define FRAME_DELAY 1000 / FPS
 uint32_t wifiPrevFrame = 0;
+#define IP_TIMEOUT 10000
 
 // every poll talks to the wifi module, so do it less often than the frames
 #define OTA_POLL_DELAY 100
@@ -64,6 +65,18 @@ void otaLoop() {
   #endif
 }
 
+// The module can report "connected" before it has an address
+bool waitForIP() {
+  uint32_t startTime = millis();
+  while (WiFi.localIP() == IPAddress(0, 0, 0, 0)) {
+    if (millis() - startTime > IP_TIMEOUT) {
+      return false;
+    }
+    delay(100);
+  }
+  return true;
+}
+
 void wifiSetup(void (*getCommandHandlerFunc)(String getHeader)) {
   getCommandHandler = getCommandHandlerFunc;
 
@@ -77,10 +90,12 @@ void wifiSetup(void (*getCommandHandlerFunc)(String getHeader)) {
     Serial.println("Please upgrade the firmware");
   }
 
-  while (status != WL_CONNECTED) {
+  bool isConnected = false;
+  while (!isConnected) {
     Serial.print("Attempting to connect to SSID: ");
     Serial.println(ssid);
     status = WiFi.begin(ssid, pass); // waits up to 10 seconds
+    isConnected = status == WL_CONNECTED && waitForIP();
   }
   server.begin();
   otaSetup();
