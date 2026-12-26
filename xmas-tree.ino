@@ -187,6 +187,16 @@ void irCallbackNormal(uint32_t command, bool repeat) {
     case 0x7: // button 7
       setPresetAndMode(PRESET_SOUND);
       break;
+    case 0x15: // button 8
+      // sound: spectrum, colors depend on loudness
+      setShuffleMode(false);
+      ledSetMode(MODE_PRESET, PRESET_SOUND, PRESET_MODE_SOUND_COLOR_SPECTRUM);
+      break;
+    case 0x9: // button 9
+      // sound: spectrum
+      setShuffleMode(false);
+      ledSetMode(MODE_PRESET, PRESET_SOUND, PRESET_MODE_SOUND_SPECTRUM);
+      break;
 
     case 0x18: // button "up"
     case 0x20022: // button "up" logitech
@@ -230,8 +240,6 @@ void irCallbackNormal(uint32_t command, bool repeat) {
       setShuffleMode(false);
       break;
 
-    case 0x15: // button 8
-    case 0x9: // button 9
     case 0x19: // button 0
     case 0x16: // button *
     case 0xD: // button #
@@ -323,8 +331,8 @@ void irCallback(uint16_t address, uint16_t command, bool repeat) {
     irCallbackPresetColor(cmd, repeat);
   }
 }
-void handleSound(uint8_t *vectors) {
-  setSoundLevels(vectors[1], vectors[2], vectors[3]);
+void handleSound(SoundLevels levels) {
+  setSoundLevels(levels);
 }
 
 void setup() {

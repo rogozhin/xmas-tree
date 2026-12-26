@@ -5,14 +5,13 @@
 #include "rnd.hpp"
 #include "matrix.h"
 #include "sound.h"
+#include "led_sound.h"
 
 CRGB leds[NUM_LEDS];
 
 #define DELAY 1
 #define STEP_SIZE 25
 
-#define WARM_WHITE_COLOR CRGB(0xff, 0x97, 0x00)
-#define WARM_WHITE_BRIGHT_COLOR CRGB(0xff, 0xc4, 0x76)
 #define WARM_WHITE_DARK_COLOR CRGB(0xd4, 0x6a, 0x76) // TODO check color
 
 LedMode ledMode;
@@ -20,7 +19,7 @@ LedMode ledMode;
 uint32_t prevFrame = 0;
 bool isSoundFrameShowed = false;
 
-uint8_t soundLevels[3] = {};
+SoundLevels soundLevels;
 
 #define GET_FRAME_DELAY (1000 / ledMode.fps) * (11 - (ledMode.preset == PRESET_SOUND ? 11 : ledMode.speed))
 
@@ -420,10 +419,8 @@ void setShuffleMode() {
   ledMode.shuffle = !ledMode.shuffle;
   showShuffleSymbol();
 }
-void setSoundLevels(uint8_t a, uint8_t b, uint8_t c) {
-  soundLevels[0] = a;
-  soundLevels[1] = b;
-  soundLevels[2] = c;
+void setSoundLevels(SoundLevels levels) {
+  soundLevels = levels;
   isSoundFrameShowed = false;
 }
 
@@ -590,54 +587,29 @@ void ledPresetFlagSirenLoop() {
 uint8_t prevR = 0;
 uint8_t prevG = 0;
 uint8_t prevB = 0;
-#define SOUND_FADE 50
-#define SOUND_FADE_MIN 50
 void setPrevSoundLevels(uint8_t fadeStep, uint8_t minFade) {
-  if (prevR < soundLevels[0]) {
-    prevR = soundLevels[0];
+  if (prevR < soundLevels.bass) {
+    prevR = soundLevels.bass;
   } else if (prevR > fadeStep + minFade) {
     prevR -= fadeStep;
   } else {
     prevR = minFade;
   }
-  if (prevG < soundLevels[1]) {
-    prevG = soundLevels[1];
+  if (prevG < soundLevels.mid) {
+    prevG = soundLevels.mid;
   } else if (prevG > fadeStep + minFade) {
     prevG -= fadeStep;
   } else {
     prevG = minFade;
   }
-  if (prevB < soundLevels[2]) {
-    prevB = soundLevels[2];
+  if (prevB < soundLevels.treble) {
+    prevB = soundLevels.treble;
   } else if (prevB > fadeStep + minFade) {
     prevB -= fadeStep;
   } else {
     prevB = minFade;
   }
 }
-void ledPresetSoundLoopRGB() {
-  setPrevSoundLevels(SOUND_FADE, SOUND_FADE_MIN);
-  for (uint16_t i = 0; i < NUM_LEDS; i++) {
-    uint8_t x = i % 3;
-    leds[i] = colorFromLevels(CRGB(x == 0 ? prevR : 0, x == 1 ? prevG : 0, x == 2 ? prevB : 0));
-  }
-}
-
-#define SOUND_SPARKS_FACTOR 5
-void ledPresetSoundLoopWhite() {
-  setPrevSoundLevels(SOUND_FADE, 0);
-  uint16_t level = (prevR + prevG + prevB) / 3.0 / 255.0 * NUM_LEDS;
-  uint16_t levelFactor = 255.0 / ((prevR + prevG + prevB) / 3.0);
-  for (uint16_t i = 0; i < NUM_LEDS; i++) {
-    if (i % levelFactor == 0) {
-      leds[i] = WARM_WHITE_BRIGHT_COLOR;
-    } else {
-      leds[i] = WARM_WHITE_COLOR;
-    }
-  }
-  return;
-}
-
 #define SOUND_ROUND_START_ANGLE 0
 #define SOUND_ROUND_FADE 20
 #define SOUND_ROUND_MIN_FADE 5
@@ -667,11 +639,17 @@ void ledPresetSoundLoopEq() {
 
 void ledPresetSoundLoop() {
   switch (ledMode.presetMode) {
-    case PRESET_MODE_SOUND_RGB:
-      ledPresetSoundLoopRGB();
+    case PRESET_MODE_SOUND_COLOR_ZONES:
+      ledSoundColorZones(soundLevels);
+      break;
+    case PRESET_MODE_SOUND_SPECTRUM:
+      ledSoundSpectrum(soundLevels);
+      break;
+    case PRESET_MODE_SOUND_COLOR_SPECTRUM:
+      ledSoundColorSpectrum(soundLevels, ledMode.speed);
       break;
     case PRESET_MODE_SOUND_WHITE:
-      ledPresetSoundLoopWhite();
+      ledSoundWhite(soundLevels);
       break;
     case PRESET_MODE_SOUND_EQ:
       ledPresetSoundLoopEq();

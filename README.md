@@ -38,6 +38,21 @@ To place leds onto right position in 3d, update `led_matrix.hpp` data from [xmas
 If do not have it or do not want to use it, set
 `IS_SOUND_ON` to `0`.
 
+Sound modes (preset 7):
+
+| mode | look | IR button |
+| --- | --- | --- |
+| 1 | color zones for bass, mids and treble, the pitch changes the color: red - orange, yellow - cyan, blue - violet | |
+| 2 | warm white, the louder the music, the more leds are bright | |
+| 3 | equalizer | |
+| 4 | round | |
+| 5 | color spectrum: like 6, but the color of every height depends on its loudness, and the colors move while the music plays, speed is adjustable | 8 |
+| 6 | spectrum: a rainbow, every height is as bright as its own frequency | 9 |
+
+Button 7 turns the sound preset on and then switches all the modes one by one.
+
+Sound levels adapt to the volume in about 10 seconds. If the tree reacts to silence, raise `minSpan` in `sound.cpp`; if quiet music is not visible, lower it.
+
 ## IR
 I believe, any receiver will be good, just map buttons.
 

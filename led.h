@@ -4,10 +4,14 @@
 #include <FastLED.h>
 #include "led_settings.h"
 #include "led_positions.h"
+#include "sound.h"
 
 static_assert(LED_POSITIONS_COUNT == NUM_LEDS, "led_positions.h was generated for a different LED count: regenerate it");
 
 #include "led_programs.h"
+
+#define WARM_WHITE_COLOR CRGB(0xff, 0x97, 0x00)
+#define WARM_WHITE_BRIGHT_COLOR CRGB(0xff, 0xc4, 0x76)
 
 #define PALETTE_LEN 30
 static uint32_t palette[30] = {
@@ -78,7 +82,7 @@ LedMode ledGetMode();
 void ledSetCell(ledCells cells, CRGB color);
 void doLedCommand(ledCommand command);
 
-void setSoundLevels(uint8_t a, uint8_t b, uint8_t c);
+void setSoundLevels(SoundLevels levels);
 
 // presets
 void ledPresetSparkLoop();

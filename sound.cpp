@@ -4,110 +4,176 @@
 
 #define MIC_PIN A0
 
-#define SAMPLE_IN_ONE_LOOP 1
-#define INTENSIFY 1
-#define SAMPLES 128 // Must be a power of 2
-#define SAMPLING_FREQUENCY 5000 // Hz, must be less than 10000 due to ADC
-#define MAX_INTENSITY 500
+#define SAMPLES 256 // Must be a power of 2
+#define SAMPLING_FREQUENCY 10000 // Hz
+#define SAMPLING_PERIOD_US (1000000 / SAMPLING_FREQUENCY)
 
-#define RANGE_NUM 3
+#define BAND_BASS 0
+#define BAND_MID 1
+#define BAND_TREBLE 2
+#define BANDS 3
 
-uint16_t ranges[RANGE_NUM] = {250, 750, SAMPLING_FREQUENCY / 2};
+// The first FFT bin after each band. One bin is 39 Hz, bin 0 (constant voltage) is skipped
+static const uint8_t bandEnd[BANDS] = {5, 52, SAMPLES / 2}; // 175 Hz, 2 kHz, 5 kHz
 
-bool isSoundOn = false;
+// Pitches (in bins) that are the ends of the color range of a band. Narrower than the band: there is
+// almost no music near the upper ends
+static const float pitchFrom[BANDS] = {1.2f, 5, 55};
+static const float pitchTo[BANDS] = {3.5f, 28, 100};
 
-#if defined(SAMPLE_IN_ONE_LOOP) && (SAMPLE_IN_ONE_LOOP==1)
-  unsigned long microseconds;
-  unsigned int sampling_period_us;
-#endif
+static const uint8_t spectrumEnd[SPECTRUM_BANDS] = {2, 3, 4, 6, 9, 13, 19, 28, 41, 60, 88, SAMPLES / 2};
+#define SPECTRUM_MIN_SPAN 2.5f
+#define SPECTRUM_MIN_PART 0.12f // a band much weaker than the loudest one stays dim
 
-double modules[RANGE_NUM] = {};
-void (*getSoundHandler)(uint8_t *vectors);
+// The room is measured in ADC units: the quietest and the loudest recent sound of every band
+#define FLOOR_RISE_SEC 20.0f
+#define PEAK_FALL_SEC 5.0f
+// The smallest distance between them, so that noise in a silent room is not stretched to a full
+// scale. Raise it if the tree reacts to silence, lower it if quiet music is not visible
+static const float minSpan[BANDS] = {6, 6, 3};
 
-double vReal[SAMPLES];
-double vImag[SAMPLES];
-ArduinoFFT<double> FFT = ArduinoFFT<double>(vReal, vImag, SAMPLES, SAMPLING_FREQUENCY);
+struct Band {
+  float floor;
+  float peak;
+};
 
-#if !defined(SAMPLE_IN_ONE_LOOP) || (SAMPLE_IN_ONE_LOOP==0)
-  uint8_t sampleIndex = 0;
-#endif
+static bool isSoundOn = false;
+static bool isRoomMeasured = false;
+static Band bands[BANDS];
+static Band spectrumBands[SPECTRUM_BANDS];
+static uint32_t lastCompute = 0;
 
-#if defined(INTENSIFY) && (INTENSIFY==1)
-  #define INTENSE_FACTOR 0.8
-  void intensify() {
-    double max = modules[0];
-    uint8_t maxIndex = 0;
-    for (uint8_t i = 1; i < RANGE_NUM; i++) {
-      if (modules[i] > max) {
-        max = modules[i];
-        maxIndex = i;
-      }
-    }
-    for (uint8_t i = 0; i < RANGE_NUM; i++) {
-      modules[i] *= 1 + (i == maxIndex ? INTENSE_FACTOR : -INTENSE_FACTOR);
-    }
+static void (*getSoundHandler)(SoundLevels levels);
+
+static float vReal[SAMPLES];
+static float vImag[SAMPLES];
+static float window[SAMPLES / 2]; // the second half is a mirror
+static ArduinoFFT<float> FFT = ArduinoFFT<float>(vReal, vImag, SAMPLES, SAMPLING_FREQUENCY);
+
+static void sample() {
+  uint32_t next = micros();
+  for (uint16_t i = 0; i < SAMPLES; i++) {
+    vReal[i] = analogRead(MIC_PIN);
+    vImag[i] = 0;
+    next += SAMPLING_PERIOD_US;
+    while ((int32_t)(micros() - next) < 0);
   }
-#endif
-uint8_t normalize(double b) {
-  double c = b / MAX_INTENSITY;
-  if (c < 0.2) {
-    c = 0.00;
-  } else if (c > 1) {
-    c = 1.00;
-  }
-  return 255 * c;
 }
 
-#define GET_FREQ(_i) ((_i * 1.0 * SAMPLING_FREQUENCY) / SAMPLES)
-uint8_t getRange(uint8_t i) {
-  double freq = GET_FREQ(i);
-  for (uint8_t j = 0; j < RANGE_NUM; j++) {
-    if (freq <= ranges[j]) {
-      return j;
-    }
+// Replaces vReal with the energy of every bin
+static void measureBins() {
+  float mean = 0;
+  for (uint16_t i = 0; i < SAMPLES; i++) {
+    mean += vReal[i];
   }
-  return RANGE_NUM - 1;
-}
-
-void compute() {
-  FFT.windowing(FFTWindow::Hamming, FFTDirection::Forward);
+  mean /= SAMPLES;
+  for (uint16_t i = 0; i < SAMPLES; i++) {
+    vReal[i] = (vReal[i] - mean) * window[i < SAMPLES / 2 ? i : SAMPLES - 1 - i];
+  }
   FFT.compute(FFTDirection::Forward);
-  FFT.complexToMagnitude();
-
-  for (uint8_t i = 0; i < RANGE_NUM; i++) {
-    modules[i] = 0;
+  for (uint16_t bin = 1; bin < SAMPLES / 2; bin++) {
+    vReal[bin] = vReal[bin] * vReal[bin] + vImag[bin] * vImag[bin];
   }
+}
 
-  #define SOUND_CUT_LOW 2
-  #define SOUND_CUT_THRESHOLD 100
-  for (int i = SOUND_CUT_LOW; i < SAMPLES / 2; i++) {
-    if (vReal[i] > SOUND_CUT_THRESHOLD) {
-      uint8_t range = getRange(i);
-      modules[range] += vReal[i];
+// Loudness of every band in ADC units
+static void measureBands(const uint8_t *ends, uint8_t count, float *loudness) {
+  uint8_t bin = 1;
+  for (uint8_t band = 0; band < count; band++) {
+    float energy = 0;
+    for (; bin < ends[band]; bin++) {
+      energy += vReal[bin];
     }
+    loudness[band] = sqrtf(energy) * 4 / SAMPLES;
+  }
+}
+
+// Average pitch, where the strongest bins mean the most. It is more stable than the strongest bin
+static uint8_t getPitch(uint8_t band) {
+  float sum = 0;
+  float weights = 0;
+  for (uint8_t bin = band == 0 ? 1 : bandEnd[band - 1]; bin < bandEnd[band]; bin++) {
+    float weight = vReal[bin] * vReal[bin];
+    sum += weight * log2f(bin);
+    weights += weight;
+  }
+  if (weights <= 0) {
+    return 0;
+  }
+  float from = log2f(pitchFrom[band]);
+  float to = log2f(pitchTo[band]);
+  return constrain((sum / weights - from) / (to - from), 0.0f, 1.0f) * 255;
+}
+
+static uint8_t getLevel(Band &band, float loudness, float bandMinSpan, float dt) {
+  if (loudness < band.floor) {
+    band.floor = loudness;
+  } else {
+    band.floor += (loudness - band.floor) * min(1.0f, dt / FLOOR_RISE_SEC);
+  }
+  if (loudness > band.peak) {
+    band.peak = loudness;
+  } else {
+    band.peak += (loudness - band.peak) * min(1.0f, dt / PEAK_FALL_SEC);
+  }
+  float span = max(band.peak - band.floor, bandMinSpan);
+  return constrain((loudness - band.floor) / span, 0.0f, 1.0f) * 255;
+}
+
+static void compute() {
+  uint32_t now = millis();
+  float dt = (now - lastCompute) / 1000.0f;
+  lastCompute = now;
+
+  float loudness[BANDS];
+  float spectrum[SPECTRUM_BANDS];
+  measureBins();
+  measureBands(bandEnd, BANDS, loudness);
+  measureBands(spectrumEnd, SPECTRUM_BANDS, spectrum);
+
+  if (!isRoomMeasured) {
+    isRoomMeasured = true;
+    for (uint8_t i = 0; i < BANDS; i++) {
+      bands[i] = {loudness[i], loudness[i]};
+    }
+    for (uint8_t i = 0; i < SPECTRUM_BANDS; i++) {
+      spectrumBands[i] = {spectrum[i], spectrum[i]};
+    }
+    dt = 0;
   }
 
-  uint8_t result[RANGE_NUM + 1] = {RANGE_NUM};
-  for (uint8_t i = 0; i < RANGE_NUM; i++) {
-    modules[i] /= ((SAMPLES / 2) / RANGE_NUM);
-    result[i + 1] = normalize(modules[i]);
-  }
+  SoundLevels levels;
+  levels.bass = getLevel(bands[BAND_BASS], loudness[BAND_BASS], minSpan[BAND_BASS], dt);
+  levels.mid = getLevel(bands[BAND_MID], loudness[BAND_MID], minSpan[BAND_MID], dt);
+  levels.treble = getLevel(bands[BAND_TREBLE], loudness[BAND_TREBLE], minSpan[BAND_TREBLE], dt);
 
-  #if defined(INTENSIFY) && (INTENSIFY==1)
-    intensify();
-  #endif
-  getSoundHandler(result);
+  levels.bassPitch = getPitch(BAND_BASS);
+  levels.midPitch = getPitch(BAND_MID);
+  levels.treblePitch = getPitch(BAND_TREBLE);
+
+  float loudest = 0;
+  for (uint8_t i = 0; i < SPECTRUM_BANDS; i++) {
+    loudest = max(loudest, spectrumBands[i].peak);
+  }
+  float spectrumMinSpan = max(SPECTRUM_MIN_SPAN, loudest * SPECTRUM_MIN_PART);
+  for (uint8_t i = 0; i < SPECTRUM_BANDS; i++) {
+    levels.spectrum[i] = getLevel(spectrumBands[i], spectrum[i], spectrumMinSpan, dt);
+  }
+  getSoundHandler(levels);
 }
 
 void setSoundStatus(bool status) {
+  if (status && !isSoundOn) {
+    isRoomMeasured = false;
+  }
   isSoundOn = status;
 }
 
-void soundSetup(void (*getSoundHandlerFunc)(uint8_t *vectors)) {
+void soundSetup(void (*getSoundHandlerFunc)(SoundLevels levels)) {
   getSoundHandler = getSoundHandlerFunc;
-  #if defined(SAMPLE_IN_ONE_LOOP) && (SAMPLE_IN_ONE_LOOP==1)
-    sampling_period_us = round(1000000 * (1.0 / SAMPLING_FREQUENCY));
-  #endif
+  for (uint16_t i = 0; i < SAMPLES / 2; i++) { // Hann
+    window[i] = 0.5f - 0.5f * cosf(2 * PI * i / (SAMPLES - 1));
+  }
   pinMode(MIC_PIN, INPUT);
 }
 
@@ -115,23 +181,6 @@ void soundLoop() {
   if (!isSoundOn) {
     return;
   }
-  #if defined(SAMPLE_IN_ONE_LOOP) && (SAMPLE_IN_ONE_LOOP==1)
-    microseconds = micros();
-    for(int i = 0; i < SAMPLES; i++) {
-        vReal[i] = analogRead(MIC_PIN);
-        vImag[i] = 0;
-        while(micros() - microseconds < sampling_period_us);
-        microseconds += sampling_period_us;
-    }
-  #else
-    if (sampleIndex < SAMPLES) {
-      vReal[sampleIndex] = analogRead(MIC_PIN);
-      vImag[sampleIndex] = 0;
-      sampleIndex++;
-      return;
-    }
-    sampleIndex = 0;
-  #endif
-
+  sample();
   compute();
 }
