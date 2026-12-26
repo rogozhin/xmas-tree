@@ -89,7 +89,6 @@ void ledPresetSparkLoop();
 void ledPresetRainbowLoop();
 void ledPresetCollectLoop();
 void ledPresetFlagWaveLoop();
-void ledPresetFlagWaveSetup();
 void ledPresetFlagSirenLoop();
 void ledPresetSoundLoop();
 

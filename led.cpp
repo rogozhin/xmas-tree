@@ -21,8 +21,19 @@ bool isSoundFrameShowed = false;
 
 SoundLevels soundLevels;
 
-// Sound is shown at once, siren is always smooth and uses the speed itself
-#define GET_FRAME_DELAY (1000 / ledMode.fps) * (11 - (ledMode.preset == PRESET_SOUND ? 11 : (ledMode.preset == PRESET_FLAG_SIREN ? 10 : ledMode.speed)))
+// Sound is shown at once. Flags are always smooth and use the speed themselves
+uint32_t getFrameDelay() {
+  uint32_t frame = 1000 / ledMode.fps;
+  switch (ledMode.preset) {
+    case PRESET_SOUND:
+      return 0;
+    case PRESET_FLAG_WAVE:
+    case PRESET_FLAG_SIREN:
+      return frame;
+    default:
+      return frame * (11 - ledMode.speed);
+  }
+}
 
 uint8_t programStep_test = 0;
 void doTestProgram() {
@@ -41,9 +52,6 @@ void ledsClear() {
 
 void ledLoopPresetSetup() {
   switch (ledMode.preset) {
-    case PRESET_FLAG_WAVE:
-      ledPresetFlagWaveSetup();
-      break;
     case PRESET_SPARK:
       ledMode.presetColor = ledMode.presetMode == PRESET_MODE_SPARK_WARM || ledMode.presetMode == PRESET_MODE_SPARK_WARM_INVERSE
         ? WARM_WHITE_COLOR
@@ -107,7 +115,7 @@ bool isLedPresetLoop() {
     isSoundFrameShowed = true;
     return true;
   }
-  if (prevFrame + GET_FRAME_DELAY < currentTime) {
+  if (prevFrame + getFrameDelay() < currentTime) {
     prevFrame = currentTime;
     return true;
   }
@@ -534,31 +542,62 @@ uint8_t getCurrentFlagLen() {
   }
 }
 
-void ledPresetFlagWaveSetup() {
-  fill_solid(leds, NUM_LEDS, CRGB::Black);
-  FlagStrip *flag = getCurrentFlag();
-  uint8_t flagLen = getCurrentFlagLen();
-  uint8_t toZ = MATRIX_HEIGHT - 1;
-  for (uint8_t i = 0; i < flagLen; i++) {
-    ledSetCell({0, 0, (uint8_t)(toZ - flag[i].height), MATRIX_SIZE, MATRIX_SIZE, toZ}, flag[i].color);
-    toZ -= flag[i].height - 1;
-  }
+// How many frame delays of the current speed have passed. Flags move by time, so they are smooth
+float getFlagSteps(uint32_t &prevTime) {
+  uint32_t currentTime = millis();
+  uint32_t passed = min(currentTime - prevTime, (uint32_t)100); // do not jump after a pause
+  prevTime = currentTime;
+  return (float)passed / (1000 / FPS * (11 - ledMode.speed));
 }
+
+// In LedPos.z units, 256 is the whole tree
+#define P_FLAG_WAVE_HEIGHT 20
+#define P_FLAG_WAVE_RIPPLE_HEIGHT 8 // the second wave, makes the first one less regular
+#define P_FLAG_WAVE_DRIFT_HEIGHT 9 // the whole flag slowly goes up and down
+#define P_FLAG_WAVE_EDGE 14 // soft border between the colors
+#define P_FLAG_WAVE_SHADOW 100 // how dark the folds are, 0..255
+// Steps for the whole period
+#define P_FLAG_WAVE_STEPS 25
+#define P_FLAG_WAVE_RIPPLE_STEPS 37
+#define P_FLAG_WAVE_DRIFT_STEPS 90
+// Phases are circles, 65536 is the whole one
+uint16_t flagWavePhase = 0;
+uint16_t flagRipplePhase = 0;
+uint16_t flagDriftPhase = 0;
+uint32_t flagWaveTime = 0;
+
+// Horizontal strips like on a real flag. Waves go around the tree, bend the borders between the
+// colors and carry light and dark folds
 void ledPresetFlagWaveLoop() {
   FlagStrip *flag = getCurrentFlag();
   uint8_t flagLen = getCurrentFlagLen();
-  uint8_t toZ = 0;
-  for (uint8_t stripN = 0; stripN < flagLen - 1; stripN++) {
-    toZ += flag[stripN].height;
-    for (uint8_t i = 0; i < MATRIX_SIZE / 2; i++) {
-      uint8_t step = (i + ledMode.presetStep) % MATRIX_SIZE;
-      CRGB topColor = step != 0 ? flag[stripN + 1].color : flag[stripN].color;
-      CRGB bottomColor = step == 2 ? flag[stripN + 1].color : flag[stripN].color;
-      uint8_t z = MATRIX_HEIGHT - toZ + 1;
-      ledSetCell({(uint8_t)(2 * i), 0, z, (uint8_t)(2 * i + 1), MATRIX_SIZE, z}, topColor);
+
+  float steps = getFlagSteps(flagWaveTime);
+  flagWavePhase += (uint16_t)(steps * 65536 / P_FLAG_WAVE_STEPS);
+  flagRipplePhase += (uint16_t)(steps * 65536 / P_FLAG_WAVE_RIPPLE_STEPS);
+  flagDriftPhase += (uint16_t)(steps * 65536 / P_FLAG_WAVE_DRIFT_STEPS);
+  float drift = sin16(flagDriftPhase) / 32768.0f * P_FLAG_WAVE_DRIFT_HEIGHT;
+
+  for (uint16_t i = 0; i < NUM_LEDS; i++) {
+    const LedPos &p = ledPositions[i];
+    // A whole number of waves around the tree, so there is no seam. Height makes the folds diagonal
+    uint16_t wavePhase = p.angle * 256 * 2 + p.z * 100 - flagWavePhase;
+    uint16_t ripplePhase = p.angle * 256 * 3 + flagRipplePhase;
+    float shift = drift
+      + sin16(wavePhase) / 32768.0f * P_FLAG_WAVE_HEIGHT
+      + sin16(ripplePhase) / 32768.0f * P_FLAG_WAVE_RIPPLE_HEIGHT;
+
+    float fromTop = 255 - p.z + shift;
+    CRGB color = flag[0].color;
+    int16_t border = 0;
+    for (uint8_t n = 1; n < flagLen; n++) {
+      border += flag[n - 1].height * (256 / (MATRIX_HEIGHT)); // the macro has no parentheses
+      float part = constrain((fromTop - border) / P_FLAG_WAVE_EDGE + 0.5f, 0.0f, 1.0f);
+      color = blend(color, flag[n].color, (uint8_t)(part * 255));
     }
+    uint8_t shadow = (32768 - cos16(wavePhase)) * P_FLAG_WAVE_SHADOW >> 16;
+    leds[i] = color.nscale8_video(255 - shadow);
   }
-  incPresetStep(MATRIX_SIZE);
 }
 
 #define P_FLAG_SIREN_STEP_ANGLE 8 // for one frame delay of the current speed
@@ -571,10 +610,7 @@ void ledPresetFlagSirenLoop() {
   FlagStrip *flag = getCurrentFlag();
   uint8_t flagLen = getCurrentFlagLen();
 
-  uint32_t currentTime = millis();
-  uint32_t passed = min(currentTime - flagSirenTime, (uint32_t)100); // do not jump after a pause
-  flagSirenTime = currentTime;
-  flagSirenAngle += (float)P_FLAG_SIREN_STEP_ANGLE * passed / (1000 / FPS * (11 - ledMode.speed));
+  flagSirenAngle += P_FLAG_SIREN_STEP_ANGLE * getFlagSteps(flagSirenTime);
   if (flagSirenAngle >= 256) {
     flagSirenAngle -= 256;
   }
