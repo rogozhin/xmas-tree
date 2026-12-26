@@ -21,7 +21,8 @@ bool isSoundFrameShowed = false;
 
 SoundLevels soundLevels;
 
-#define GET_FRAME_DELAY (1000 / ledMode.fps) * (11 - (ledMode.preset == PRESET_SOUND ? 11 : ledMode.speed))
+// Sound is shown at once, siren is always smooth and uses the speed itself
+#define GET_FRAME_DELAY (1000 / ledMode.fps) * (11 - (ledMode.preset == PRESET_SOUND ? 11 : (ledMode.preset == PRESET_FLAG_SIREN ? 10 : ledMode.speed)))
 
 uint8_t programStep_test = 0;
 void doTestProgram() {
@@ -560,28 +561,37 @@ void ledPresetFlagWaveLoop() {
   incPresetStep(MATRIX_SIZE);
 }
 
-#define P_FLAG_SIREN_STEPS 16
-#define P_FLAG_SIREN_START_ANGLE 5
-#define P_FLAG_SIREN_STEP_ANGLE 128 / P_FLAG_SIREN_STEPS
-void ledPresetFlagSirenSetup() {
-  fill_solid(leds, NUM_LEDS, CRGB::Black);
-  FlagStrip *flag = getCurrentFlag();
-  uint8_t flagLen = getCurrentFlagLen();
-  if (flagLen == 3 && flag[0].color == flag[2].color) {
-    fill_solid(leds, NUM_LEDS, flag[0].color);
-  }
-}
+#define P_FLAG_SIREN_STEP_ANGLE 8 // for one frame delay of the current speed
+#define P_FLAG_SIREN_EDGE 48 // soft edge between the strips, 256 is the whole strip
+float flagSirenAngle = 0;
+uint32_t flagSirenTime = 0;
+
+// Vertical strips that spin around the tree. The flag is drawn twice, so it is seen from any side
 void ledPresetFlagSirenLoop() {
   FlagStrip *flag = getCurrentFlag();
   uint8_t flagLen = getCurrentFlagLen();
-  uint8_t flagWidth = 128 / flagLen;
-  for (uint8_t i = 0; i < flagLen; i++) {
-    uint8_t fromAngle = P_FLAG_SIREN_START_ANGLE + P_FLAG_SIREN_STEP_ANGLE * ledMode.presetStep + i * flagWidth;
-    uint8_t toAngle = fromAngle + flagWidth;
-    ledSetCell(fromAngle, toAngle, flag[i].color);
-    ledSetCell(fromAngle + 128, toAngle + 128, flag[i].color);
+
+  uint32_t currentTime = millis();
+  uint32_t passed = min(currentTime - flagSirenTime, (uint32_t)100); // do not jump after a pause
+  flagSirenTime = currentTime;
+  flagSirenAngle += (float)P_FLAG_SIREN_STEP_ANGLE * passed / (1000 / FPS * (11 - ledMode.speed));
+  if (flagSirenAngle >= 256) {
+    flagSirenAngle -= 256;
   }
-  incPresetStep(P_FLAG_SIREN_STEPS);
+
+  for (uint16_t i = 0; i < NUM_LEDS; i++) {
+    // Both values are circles, so there is no seam
+    uint8_t angle = ledPositions[i].angle - (uint8_t)flagSirenAngle;
+    uint8_t flagPosition = angle * 2;
+
+    uint16_t stripPosition = flagPosition * flagLen;
+    uint8_t stripN = stripPosition >> 8;
+    int16_t edge = (stripPosition & 0xFF) - (256 - P_FLAG_SIREN_EDGE);
+    leds[i] = flag[stripN].color;
+    if (edge > 0) {
+      leds[i] = blend(leds[i], flag[(stripN + 1) % flagLen].color, (uint8_t)(edge * 255 / P_FLAG_SIREN_EDGE));
+    }
+  }
 }
 
 uint8_t prevR = 0;
