@@ -21,12 +21,13 @@ bool isSoundFrameShowed = false;
 
 SoundLevels soundLevels;
 
-// Sound is shown at once. Flags are always smooth and use the speed themselves
+// Sound is shown at once. Flags and collect are always smooth and use the speed themselves
 uint32_t getFrameDelay() {
   uint32_t frame = 1000 / ledMode.fps;
   switch (ledMode.preset) {
     case PRESET_SOUND:
       return 0;
+    case PRESET_COLLECT:
     case PRESET_FLAG_WAVE:
     case PRESET_FLAG_SIREN:
       return frame;
@@ -62,8 +63,10 @@ void ledLoopPresetSetup() {
         ledsClear();
       }
       break;
-    case PRESET_RAINBOW:
     case PRESET_COLLECT:
+      ledPresetCollectSetup();
+      break;
+    case PRESET_RAINBOW:
     case PRESET_SOLID:
     default:
       ledsClear();
@@ -476,32 +479,81 @@ void ledPresetRainbowLoop() {
   incPresetStep(P_RAINBOW_STEPS);
 }
 
-void ledPresetCollectLoop() {
-  if (
-    (ledMode.presetMode != PRESET_MODE_COLLECT_FULL && ledMode.presetStepSmall == 0)
-    || (ledMode.presetStep == 0 && ledMode.presetStepSmall == 0)
-  ) {
-    ledMode.presetColor = getRandomPaletteColor(millis());
+// How many frame delays of the current speed have passed. Presets that move by time are smooth
+float getPassedSteps(uint32_t &prevTime) {
+  uint32_t currentTime = millis();
+  uint32_t passed = min(currentTime - prevTime, (uint32_t)100); // do not jump after a pause
+  prevTime = currentTime;
+  return (float)passed / (1000 / FPS * (11 - ledMode.speed));
+}
+
+// Heights are in rows, a layer is one row high and falls one row for a step
+#define P_COLLECT_EDGE 0.8f // soft edge below the layer
+#define P_COLLECT_TRAIL 0.4f // how much of the trail is left after every step
+float collectHeight = 0; // the bottom of the falling layer, ledMode.presetStep is the top of the collected ones
+uint32_t collectTime = 0;
+
+void collectNextLayer() {
+  collectHeight = MATRIX_HEIGHT;
+  if (ledMode.presetMode == PRESET_MODE_COLLECT_FULL && ledMode.presetStep != 0) {
+    return; // one color for the whole tree
   }
+  CRGB prevColor = ledMode.presetColor;
+  uint16_t seed = millis();
+  do {
+    ledMode.presetColor = getRandomPaletteColor(seed++);
+  } while (ledMode.presetColor == prevColor);
+}
 
-  uint8_t z = MATRIX_HEIGHT - ledMode.presetStepSmall - 1;
+void ledPresetCollectSetup() {
+  ledsClear();
+  ledMode.presetStep = 0;
+  collectNextLayer();
+}
 
-  ledSetCell({0, 0, z, MATRIX_SIZE, MATRIX_SIZE, z}, ledMode.presetColor);
+// The layer has moved to collectHeight from prevHeight
+void collectDrawLayer(float prevHeight) {
+  bool isLanded = collectHeight <= ledMode.presetStep;
+  for (uint16_t i = 0; i < NUM_LEDS; i++) {
+    float height = ledPositions[i].z * (MATRIX_HEIGHT) / 256.0f;
+    if (height < ledMode.presetStep || height >= prevHeight + 1) {
+      continue;
+    }
+    float below = collectHeight - height;
+    if (below <= 0) {
+      leds[i] = ledMode.presetColor;
+    } else if (below < P_COLLECT_EDGE && !isLanded) {
+      leds[i] = blend(leds[i], ledMode.presetColor, (uint8_t)(255 * (1 - below / P_COLLECT_EDGE)));
+    }
+  }
+}
+
+// Layers fall from the top and collect at the bottom. When the tree is full, the next layer goes
+// through the old ones and everything starts again
+void ledPresetCollectLoop() {
+  float steps = getPassedSteps(collectTime);
 
   if (ledMode.presetMode == PRESET_MODE_COLLECT_CLEAR || ledMode.presetMode == PRESET_MODE_COLLECT_FULL) {
-    z++;
-    ledSetCell({0, 0, z, MATRIX_SIZE, MATRIX_SIZE, z}, fadeColor(ledMode.presetColor, 4, 6));
-    z++;
-    ledSetCell({0, 0, z, MATRIX_SIZE, MATRIX_SIZE, z}, CRGB::Black);
+    uint8_t trail = 255 * powf(P_COLLECT_TRAIL, steps);
+    for (uint16_t i = 0; i < NUM_LEDS; i++) {
+      float height = ledPositions[i].z * (MATRIX_HEIGHT) / 256.0f;
+      // After the first layer there is nothing but trails above the collected ones
+      if (height >= ledMode.presetStep && (ledMode.presetStep > 0 || height >= collectHeight + 1)) {
+        leds[i].nscale8(trail);
+      }
+    }
   }
 
-  ledMode.presetStepSmall++;
-  if (ledMode.presetStepSmall >= MATRIX_HEIGHT - ledMode.presetStep) {
-    ledMode.presetStepSmall = 0;
-    ledMode.presetStep++;
-    if (ledMode.presetStep >= MATRIX_HEIGHT) {
-      ledMode.presetStep = 0;
+  while (steps > 0) {
+    float prevHeight = collectHeight;
+    collectHeight = max((float)ledMode.presetStep, collectHeight - steps);
+    steps -= prevHeight - collectHeight;
+    collectDrawLayer(prevHeight);
+    if (collectHeight > ledMode.presetStep) {
+      break;
     }
+    incPresetStep(MATRIX_HEIGHT);
+    collectNextLayer();
   }
 }
 
@@ -542,14 +594,6 @@ uint8_t getCurrentFlagLen() {
   }
 }
 
-// How many frame delays of the current speed have passed. Flags move by time, so they are smooth
-float getFlagSteps(uint32_t &prevTime) {
-  uint32_t currentTime = millis();
-  uint32_t passed = min(currentTime - prevTime, (uint32_t)100); // do not jump after a pause
-  prevTime = currentTime;
-  return (float)passed / (1000 / FPS * (11 - ledMode.speed));
-}
-
 // In LedPos.z units, 256 is the whole tree
 #define P_FLAG_WAVE_HEIGHT 20
 #define P_FLAG_WAVE_RIPPLE_HEIGHT 8 // the second wave, makes the first one less regular
@@ -572,7 +616,7 @@ void ledPresetFlagWaveLoop() {
   FlagStrip *flag = getCurrentFlag();
   uint8_t flagLen = getCurrentFlagLen();
 
-  float steps = getFlagSteps(flagWaveTime);
+  float steps = getPassedSteps(flagWaveTime);
   flagWavePhase += (uint16_t)(steps * 65536 / P_FLAG_WAVE_STEPS);
   flagRipplePhase += (uint16_t)(steps * 65536 / P_FLAG_WAVE_RIPPLE_STEPS);
   flagDriftPhase += (uint16_t)(steps * 65536 / P_FLAG_WAVE_DRIFT_STEPS);
@@ -610,7 +654,7 @@ void ledPresetFlagSirenLoop() {
   FlagStrip *flag = getCurrentFlag();
   uint8_t flagLen = getCurrentFlagLen();
 
-  flagSirenAngle += P_FLAG_SIREN_STEP_ANGLE * getFlagSteps(flagSirenTime);
+  flagSirenAngle += P_FLAG_SIREN_STEP_ANGLE * getPassedSteps(flagSirenTime);
   if (flagSirenAngle >= 256) {
     flagSirenAngle -= 256;
   }

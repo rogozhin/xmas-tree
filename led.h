@@ -88,6 +88,7 @@ void setSoundLevels(SoundLevels levels);
 void ledPresetSparkLoop();
 void ledPresetRainbowLoop();
 void ledPresetCollectLoop();
+void ledPresetCollectSetup();
 void ledPresetFlagWaveLoop();
 void ledPresetFlagSirenLoop();
 void ledPresetSoundLoop();
