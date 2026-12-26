@@ -11,6 +11,11 @@
 uint32_t wifiPrevFrame = 0;
 #define IP_TIMEOUT 10000
 
+// Browsers open connections in advance and send a request later or never. So never wait for a client
+// (the leds freeze) and do not hurry to close it (the request is lost): look at them one by one
+#define CLIENTS 4
+#define CLIENT_TIMEOUT 5000 // of silence
+
 // every poll talks to the wifi module, so do it less often than the frames
 #define OTA_POLL_DELAY 100
 uint32_t otaPrevPoll = 0;
@@ -23,6 +28,21 @@ int status = WL_IDLE_STATUS;
 void (*getCommandHandler)(String getHeader);
 
 WiFiServer server(80);
+
+// Every WiFiClient has a buffer of 1 KB, but copies share it
+WiFiClient noClient;
+
+#define LINE_MAX_LENGTH 200 // commands are shorter, and the rest of the headers is not needed
+
+struct HttpClient {
+  WiFiClient client = noClient;
+  bool active = false;
+  uint32_t lastData = 0;
+  String line; // the current line of the request
+  bool sendStatus = false;
+};
+HttpClient httpClients[CLIENTS];
+uint8_t nextHttpClient = 0;
 
 void printWifiStatus() {
   Serial.print("SSID: ");
@@ -103,6 +123,104 @@ void wifiSetup(void (*getCommandHandlerFunc)(String getHeader)) {
   printWifiStatus();
 }
 
+String getStatusJson() {
+  LedMode mode = ledGetMode();
+  ColorSettings color = colorGetSettings();
+  String json = "{\"on\":" + String(mode.isOn ? 1 : 0);
+  json += ",\"brightness\":" + String(mode.brightness);
+  json += ",\"speed\":" + String(mode.speed);
+  json += ",\"mode\":" + String(mode.mode);
+  json += ",\"preset\":" + String(mode.preset);
+  json += ",\"presetMode\":" + String(mode.presetMode);
+  json += ",\"presetColor\":{\"red\":" + String(mode.presetColor.red);
+  json += ",\"green\":" + String(mode.presetColor.green);
+  json += ",\"blue\":" + String(mode.presetColor.blue);
+  json += "},\"correction\":{\"red\":" + String(color.correction.red);
+  json += ",\"green\":" + String(color.correction.green);
+  json += ",\"blue\":" + String(color.correction.blue);
+  json += "},\"gamma\":" + String(color.gamma, 1);
+  json += ",\"shuffle\":" + String(mode.shuffle ? 1 : 0);
+  json += "}\r\n";
+  return json;
+}
+
+// In one piece: every print() is a separate slow command for the wifi module
+void sendResponse(WiFiClient &client, bool sendStatus) {
+  String response = "HTTP/1.1 200 OK\r\nConnection: close\r\n";
+  if (sendStatus) {
+    response += "Content-Type: application/json\r\nAccess-Control-Allow-Origin: *\r\n\r\n";
+    response += getStatusJson();
+  } else {
+    response += "Content-Type: text/text\r\n\r\nok\r\n";
+  }
+  client.print(response);
+  client.flush();
+  delay(1);
+}
+
+void closeHttpClient(HttpClient &http) {
+  http.client.stop();
+  http.client = noClient;
+  http.active = false;
+  http.line = "";
+}
+
+void acceptHttpClient() {
+  WiFiClient client = server.available();
+  if (!client) {
+    return;
+  }
+  HttpClient *place = &httpClients[0];
+  for (uint8_t i = 0; i < CLIENTS; i++) {
+    HttpClient &http = httpClients[i];
+    if (http.active && http.client == client) {
+      return; // already here
+    }
+    // a free place or the most silent client
+    if (place->active && (!http.active || (int32_t)(http.lastData - place->lastData) < 0)) {
+      place = &http;
+    }
+  }
+  if (place->active) {
+    closeHttpClient(*place);
+  }
+  place->client = client;
+  place->active = true;
+  place->lastData = millis();
+  place->line = "";
+  place->sendStatus = false;
+}
+
+// Reads everything that has come, but does not wait for the rest
+void readHttpClient(HttpClient &http) {
+  if (!http.client.available()) {
+    if (millis() - http.lastData > CLIENT_TIMEOUT) {
+      closeHttpClient(http);
+    }
+    return;
+  }
+  http.lastData = millis();
+  while (http.client.available()) {
+    char c = http.client.read();
+    if (c == '\n') {
+      if (http.line.length() == 0) { // the end of the request
+        sendResponse(http.client, http.sendStatus);
+        closeHttpClient(http);
+        return;
+      }
+      http.line = "";
+    } else if (c != '\r') {
+      if (http.line.length() < LINE_MAX_LENGTH) {
+        http.line += c;
+      }
+    } else if (http.line.startsWith("GET /status")) {
+      http.sendStatus = true;
+    } else if (http.line.startsWith("GET /")) {
+      getCommandHandler(http.line + "&");
+    }
+  }
+}
+
 void wifiLoop() {
   otaLoop();
   uint32_t currentTime = millis();
@@ -110,65 +228,15 @@ void wifiLoop() {
     return;
   }
   wifiPrevFrame = currentTime;
-  bool sendStatus = false;
 
-  WiFiClient client = server.available();
-  if (client) {
-    String currentLine = "";
-    while (client.connected()) {
-      if (client.available()) {
-        char c = client.read();
-        if (c == '\n') {
-          if (currentLine.length() == 0) {
-            client.println("HTTP/1.1 200 OK");
-            if (sendStatus) {
-              LedMode mode = ledGetMode();
-              ColorSettings color = colorGetSettings();
-              client.println("Content-Type: application/json");
-              client.println("Connection: close");
-              client.println("Access-Control-Allow-Origin: *");
-              // client.println("Content-Length: 1000");
-              client.println();
-              client.print("{\"on\":"); client.print(mode.isOn ? "1" : "0"); client.print(",");
-                client.print("\"brightness\":"); client.print(mode.brightness); client.print(",");
-                client.print("\"speed\":"); client.print(mode.speed); client.print(",");
-                client.print("\"mode\":"); client.print(mode.mode); client.print(",");
-                client.print("\"preset\":"); client.print(mode.preset); client.print(",");
-                client.print("\"presetMode\":"); client.print(mode.presetMode); client.print(",");
-                client.print("\"presetColor\":{");
-                  client.print("\"red\":"); client.print(mode.presetColor.red); client.print(",");
-                  client.print("\"green\":"); client.print(mode.presetColor.green); client.print(",");
-                  client.print("\"blue\":"); client.print(mode.presetColor.blue); client.print("},");
-                client.print("\"correction\":{");
-                  client.print("\"red\":"); client.print(color.correction.red); client.print(",");
-                  client.print("\"green\":"); client.print(color.correction.green); client.print(",");
-                  client.print("\"blue\":"); client.print(color.correction.blue); client.print("},");
-                client.print("\"gamma\":"); client.print(color.gamma, 1); client.print(",");
-                client.print("\"shuffle\":"); client.print(mode.shuffle ? "1" : "0");
-                client.println("}");
-              client.flush();
-            } else {
-              client.println("Content-Type: text/text");
-              client.println("Connection: close");
-              client.println();
-              client.println("ok");
-            }
-            break;
-          } else {
-            currentLine = "";
-          }
-        } else if (c != '\r') {
-          currentLine += c;
-        } else {
-          if (currentLine.startsWith("GET /status")) {
-            sendStatus = true;
-          } else if (currentLine.startsWith("GET /")) {
-            getCommandHandler(currentLine + "&");
-          }
-        }
-      }
+  acceptHttpClient();
+  // One client at a time: every look is a command for the wifi module
+  for (uint8_t i = 0; i < CLIENTS; i++) {
+    HttpClient &http = httpClients[nextHttpClient];
+    nextHttpClient = (nextHttpClient + 1) % CLIENTS;
+    if (http.active) {
+      readHttpClient(http);
+      break;
     }
-    delay(1);
-    client.stop();
   }
 }
