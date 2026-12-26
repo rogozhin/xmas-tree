@@ -4,7 +4,12 @@
 #include "led.h"
 #include "color.h"
 #include "matrix.h"
+#include <WiFiUdp.h>
+#include "ota_udp.h"
+#define NO_OTA_NETWORK // ArduinoOTA is created below, with our own udp
 #include <ArduinoOTA.h>
+
+ArduinoOTAMdnsClass<WiFiServer, WiFiClient, OtaUDP<WiFiUDP>> ArduinoOTA;
 
 #define FPS 40
 #define FRAME_DELAY 1000 / FPS
